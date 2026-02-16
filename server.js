@@ -21,7 +21,6 @@ const playitExecutableName = 'playit-linux-amd64';
 const mojangVersionsUrl = 'https://launchermeta.mojang.com/mc/game/version_manifest.json';
 const paperApiUrl = 'https://api.papermc.io/v2/projects/paper';
 const purpurApiUrl = 'https://api.purpurmc.org/v2/purpur';
-const spigotApiUrl = 'https://hub.spigotmc.org/versions/';
 const spigotBuildToolsUrl = 'https://hub.spigotmc.org/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar';
 const forgePromotionsUrl = 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json';
 const forgeMavenUrl = 'https://maven.minecraftforge.net/net/minecraftforge/forge/';
@@ -90,16 +89,19 @@ async function getPurpurVersions() {
 }
 
 async function getSpigotVersions() {
-    try {
-        const response = await axios.get(spigotApiUrl);
-        const regex = /<a href="([0-9]+\.[0-9]+(\.[0-9]+)?)">/g;
-        const matches = [...response.data.matchAll(regex)];
-        const versions = [...new Set(matches.map(m => m[1]))];
-        return versions.sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
-    } catch (error) {
-        console.error('Error fetching Spigot versions:', error);
-        return [];
-    }
+    // The previous scraping method from https://hub.spigotmc.org/versions/ was unreliable.
+    // BuildTools supports a wide range of versions, so we'll provide a comprehensive static list.
+    // This ensures reliability and covers all versions the user might want to build.
+    console.log('Returning a static, comprehensive list of Spigot versions.');
+    const versions = [
+        "latest", "1.21", "1.20.6", "1.20.5", "1.20.4", "1.20.3", "1.20.2", "1.20.1", "1.20",
+        "1.19.4", "1.19.3", "1.19.2", "1.19.1", "1.19", "1.18.2", "1.18.1", "1.18", "1.17.1", "1.17",
+        "1.16.5", "1.16.4", "1.16.3", "1.16.2", "1.16.1", "1.15.2", "1.15.1", "1.15", "1.14.4",
+        "1.14.3", "1.14.2", "1.14.1", "1.14", "1.13.2", "1.13.1", "1.13", "1.12.2", "1.12.1",
+        "1.12", "1.11.2", "1.11.1", "1.11", "1.10.2", "1.10", "1.9.4", "1.9.2", "1.9", "1.8.8",
+        "1.8.3", "1.8"
+    ];
+    return Promise.resolve(versions);
 }
 
 async function getForgeVersions() {
