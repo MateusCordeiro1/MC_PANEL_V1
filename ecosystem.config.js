@@ -5,6 +5,9 @@ module.exports = {
     watch  : false,
     instances: 1,
     autorestart: true,
-    max_memory_restart: '1G'
+    max_memory_restart: '1G',
+    env: {
+      TZ: "America/Sao_Paulo"
+    }
   }]
 }

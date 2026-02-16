@@ -17,17 +17,20 @@ let scriptProcess = null;
 let activeServerDir = null;
 const playitExecutableName = 'playit-linux-amd64';
 
-// --- API URLs ---
+// --- API URLs & Docs ---
+// Spigot Builds: https://hub.spigotmc.org/versions/
+// Spigot Javadocs: https://hub.spigotmc.org/javadocs/spigot/
+// Spigot Maven Repo: https://www.spigotmc.org/wiki/spigot-maven/
 const mojangVersionsUrl = 'https://launchermeta.mojang.com/mc/game/version_manifest.json';
 const paperApiUrl = 'https://api.papermc.io/v2/projects/paper';
 const purpurApiUrl = 'https://api.purpurmc.org/v2/purpur';
-const spigotVersionsApiUrl = 'https://hub.spigotmc.org/versions/'; // Correct API endpoint
 const spigotBuildToolsUrl = 'https://hub.spigotmc.org/jenkins/job/BuildTools/lastSuccessfulBuild/artifact/target/BuildTools.jar';
 const forgePromotionsUrl = 'https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json';
 const forgeMavenUrl = 'https://maven.minecraftforge.net/net/minecraftforge/forge/';
 const neoForgeMavenUrl = 'https://maven.neoforged.net/releases/net/neoforged/neoforge/';
 const neoForgeMetadataUrl = `${neoForgeMavenUrl}maven-metadata.xml`;
 const fabricMetaUrl = 'https://meta.fabricmc.net/v2/versions';
+
 
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.json());
@@ -89,54 +92,22 @@ async function getPurpurVersions() {
     }
 }
 
-async function getSpigotFallbackVersions() {
-    console.log('Returning a static, comprehensive list of Spigot versions to build.');
+async function getSpigotVersions() {
+    // The Spigot versions page (https://hub.spigotmc.org/versions/) is an HTML page,
+    // not a JSON API. Therefore, we rely on a static list of known versions.
+    console.log('Using static list for Spigot versions.');
     const versions = [
         "latest", "1.21", "1.20.6", "1.20.5", "1.20.4", "1.20.3", "1.20.2", "1.20.1", "1.20",
         "1.19.4", "1.19.3", "1.19.2", "1.19.1", "1.19", "1.18.2", "1.18.1", "1.18", "1.17.1", "1.17",
         "1.16.5", "1.16.4", "1.16.3", "1.16.2", "1.16.1", "1.15.2", "1.15.1", "1.15", "1.14.4",
         "1.14.3", "1.14.2", "1.14.1", "1.14", "1.13.2", "1.13.1", "1.13", "1.12.2", "1.12.1",
         "1.12", "1.11.2", "1.11.1", "1.11", "1.10.2", "1.10", "1.9.4", "1.9.2", "1.9", "1.8.8",
-        "1.8.7", "1.8.6", "1.8.5", "1.8.4", "1.8.3", "1.8", "1.7.10", "1.7.9", "1.7.8", "1.7.5", "1.7.2",
-        "1.6.4", "1.6.2", "1.6.1", "1.5.2", "1.5.1", "1.4.7", "1.4.6", "1.4.5"
+        "1.8.7", "1.8.6", "1.8.5", "1.8.4", "1.8.3", "1.8", "1.7.10", "1.7.9", "1.7.5", "1.7.2",
+        "1.6.4", "1.6.2", "1.5.2", "1.4.7", "1.4.6", "1.4.5"
     ];
     return Promise.resolve(versions.map(v => ({ value: v, text: `Build MC ${v}` })));
 }
 
-async function getSpigotVersions() {
-    try {
-        console.log('Fetching all Spigot versions from hub...');
-        const response = await axios.get(spigotVersionsApiUrl);
-        const versionFiles = response.data;
-
-        const versions = versionFiles
-            .map(file => file.replace('.json', ''))
-            .filter(v => v.match(/^(\d+\.\d+)(\.\d+)?$/)) // Filter for valid version formats
-            .sort((a, b) => { // Correctly sort version numbers
-                const aParts = a.split('.').map(Number);
-                const bParts = b.split('.').map(Number);
-                const len = Math.max(aParts.length, bParts.length);
-                for (let i = 0; i < len; i++) {
-                    const aVal = aParts[i] || 0;
-                    const bVal = bParts[i] || 0;
-                    if (aVal !== bVal) return bVal - aVal;
-                }
-                return 0;
-            });
-
-        if (versions.length > 0) {
-            console.log(`Successfully fetched ${versions.length} Spigot versions.`);
-            const allVersions = ["latest", ...versions];
-            return allVersions.map(v => ({ value: v, text: `Build MC ${v}` }));
-        } else {
-            console.warn('Fetched Spigot version list was empty, using fallback.');
-            return getSpigotFallbackVersions();
-        }
-    } catch (error) {
-        console.error('Error fetching Spigot versions dynamically, using fallback list:', error.message);
-        return getSpigotFallbackVersions();
-    }
-}
 
 async function getForgeVersions() {
     try {
@@ -196,12 +167,14 @@ async function getNeoForgeVersions() {
 }
 
 // --- JDK & Start Script Logic ---
-function getJdkPackage(mcVersion, forBuildTools = false) {
-    if (forBuildTools) {
-        return 'pkgs.jdk17_headless';
+function getJdkPackage(mcVersion) {
+    const versionStr = mcVersion.split('-')[0];
+
+    // Handle "latest" by assuming it needs the newest JDK, which is currently 21.
+    if (versionStr === 'latest') {
+        return 'pkgs.jdk21_headless';
     }
 
-    const versionStr = mcVersion.split('-')[0];
     const parts = versionStr.split('.').map(Number);
 
     if (parts.some(isNaN)) {
@@ -218,17 +191,18 @@ function getJdkPackage(mcVersion, forBuildTools = false) {
 
     // Classic format (e.g., "1.20.5")
     if (parts.length > 1 && parts[0] === 1) {
-        if (parts[1] < 17) return 'pkgs.jdk8_headless';   // MC < 1.17
-        if (parts[1] < 20) return 'pkgs.jdk17_headless';  // MC 1.17 - 1.19
+        if (parts[1] >= 21) return 'pkgs.jdk21_headless'; // MC 1.21+
         if (parts[1] === 20) {
             if (parts.length > 2 && parts[2] >= 5) return 'pkgs.jdk21_headless'; // MC 1.20.5+
             return 'pkgs.jdk17_headless'; // MC 1.20.0 - 1.20.4
         }
-        if (parts[1] >= 21) return 'pkgs.jdk21_headless'; // MC 1.21+
+        if (parts[1] >= 17) return 'pkgs.jdk17_headless';  // MC 1.17 - 1.19
+        if (parts[1] < 17) return 'pkgs.jdk8_headless';   // MC < 1.17
     }
 
     return 'pkgs.jdk17_headless'; // Fallback
 }
+
 
 const createStartScript = (javaCommand, jdkPackage, projectRoot) => {
     const absolutePlayitPath = path.resolve(projectRoot, playitExecutableName);
@@ -279,16 +253,27 @@ async function installSpigot(serverDir, versionName, ram, socket) {
     socket.emit('creation-status', '--- Starting Spigot BuildTools ---\nThis will take a while...\n');
     const buildToolsJar = 'BuildTools.jar';
     await downloadFile(spigotBuildToolsUrl, path.join(serverDir, buildToolsJar), socket);
-    const buildJdk = getJdkPackage(versionName, true);
-    socket.emit('creation-status', `Using ${buildJdk} to run BuildTools...\n`);
+    const buildJdk = getJdkPackage(versionName);
+    socket.emit('creation-status', `Using ${buildJdk} to run BuildTools for version ${versionName}...\n`);
+
     const command = `nix-shell -p ${buildJdk} pkgs.git --run "java -jar ${buildToolsJar} --rev ${versionName}"`;
     await runCommand(socket, command, [], serverDir);
-    const serverJarName = `spigot-${versionName}.jar`;
-    if (!fs.existsSync(path.join(serverDir, serverJarName))) {
-        throw new Error('BuildTools did not create the Spigot JAR.');
+
+    // After building, find the created JAR. Its name might not exactly match the version number.
+    const files = await fsp.readdir(serverDir);
+    const serverJarName = files.find(f => f.startsWith('spigot-') && f.endsWith('.jar') && !f.includes('-api'));
+
+    if (!serverJarName) {
+        // If we can't find it, the build failed or produced an unexpected file.
+        const fileList = files.length > 0 ? files.join(', ') : 'none';
+        throw new Error(`BuildTools finished, but the Spigot server JAR could not be found. Files in dir: [${fileList}]`);
     }
+    
+    socket.emit('creation-status', `Found Spigot JAR: ${serverJarName}\n`);
+
     return `java -Xms${ram}G -Xmx${ram}G -jar ${serverJarName} nogui`;
 }
+
 
 async function installFabric(serverDir, versionName, ram, socket) {
     socket.emit('creation-status', '--- Starting Fabric Installer ---\n');
